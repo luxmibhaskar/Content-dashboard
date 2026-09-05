@@ -1085,7 +1085,7 @@ Two layers, working together, not one sheet trying to do everything: a **fast st
 ### 17.1. Structured Index (Google Sheets)
 
 One workbook per brand, for anything short enough to scan at a glance on
-your phone. 18 tabs, written in this fixed order every sync
+your phone. 20 tabs, written in this fixed order every sync
 (`src/lib/backup.ts`). Every tab also ends with `Created At` / `Updated
 At` (see the bullet above).
 
@@ -1100,6 +1100,7 @@ At` (see the bullet above).
 | Variants | `title_variants`, `hook_variants`, `thumbnail_variants` | combined into one tab with a `variant_type` column (Title/Hook/Thumbnail), plus text, rank, source, performance rating, is-live, and hook type |
 | Hook Library | `hook_library_entries` | type (visual/text/verbal), the hook text itself, the standalone swipe file, not tied to a content item |
 | Reference Videos | `reference_videos` | content item, URL, hook note, re-hook note, CTA note, date added |
+| Content Notes | `content_notes` | content item, title, body |
 | Research Snapshots | `research_snapshots` | content item, snapshot date, the readable `summary` field, source counts (e.g. "12 YouTube videos, 34 Reddit threads, 8 Quora questions"), and a **Full Detail Link** column — the raw source data itself lives in 17.2, not crammed into a cell |
 | Weekly Reviews | `weekly_reviews` | week start/end, the five checklist notes, next-week adjustment line |
 | Competitors | `competitors` | name, platform, profile URL, notes |
@@ -1109,6 +1110,7 @@ At` (see the bullet above).
 | Custom Sub-topics | `custom_sub_topics` | pillar, sub-topic, archived flag |
 | Goals | `goals` | platform name, icon slug, status, target value, current value (recomputed live at sync time, see 6.5's ⚠ note), target date, legacy target-metric, legacy goal-text |
 | Collaborators | `collaborators` | name, platform, profile URL, status, notes, last contact date |
+| Quick Capture | `quick_capture` | URL, pillar, hook/re-hook/CTA notes, content type, competitor name, status - no content item link, captures are migrated out by hand |
 
 Not synced to Sheets: `content_platform_posts` /
 `content_platform_stats_snapshots` (per-platform post + check-in data)

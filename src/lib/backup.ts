@@ -698,6 +698,37 @@ async function buildReferenceVideosTab(supabase: SupabaseClient, brand: Brand): 
   };
 }
 
+// Health-check audit (2026-09-06): content_notes (the topic page's
+// per-item Notes tab, supabase/migrations/0026_content_notes.sql) had
+// zero backup coverage since it shipped - real user-authored text with
+// no Sheets or Drive copy. Content-item-linked like Reference Videos/
+// Competitor Benchmarks above, same contentTitleMap treatment. Ordered
+// updated_at desc, matching the topic page's own "most recently created
+// or edited at the top" ordering (a title-only edit still bumps
+// updated_at via the shared trigger).
+async function buildContentNotesTab(supabase: SupabaseClient, brand: Brand): Promise<Tab> {
+  const contentTitles = await contentTitleMap(supabase, brand);
+  const { data } = await supabase
+    .from("content_notes")
+    .select("content_id, title, content, created_at, updated_at")
+    .eq("brand", brand)
+    .order("updated_at", { ascending: false });
+
+  const rows: Row[] = (data ?? []).map((r) => [
+    contentTitles.get(r.content_id) ?? r.content_id,
+    r.title,
+    r.content,
+    r.created_at,
+    r.updated_at,
+  ]);
+
+  return {
+    title: "Content Notes",
+    headers: ["Content Item", "Title", "Content", ...TIMESTAMP_HEADERS],
+    rows,
+  };
+}
+
 async function buildResearchSnapshotsTab(
   supabase: SupabaseClient,
   brand: Brand,
@@ -1019,6 +1050,54 @@ async function buildCollaboratorsTab(supabase: SupabaseClient, brand: Brand): Pr
   };
 }
 
+// Health-check audit (2026-09-06): quick_capture (Section 13's
+// always-available inbox for spontaneous finds, supabase/migrations/
+// 0003_phase3.sql) had zero backup coverage since it shipped. No
+// content_id (captures are migrated into ideas/reference_videos/
+// competitor_benchmarks by hand, the row itself never links to a
+// content_calendar item), so this is a flat brand-level list table,
+// same shape and same Sheets-only coverage as Competitors/Collaborators
+// above. Ordered created_at desc, matching the Quick Capture page's own
+// query order.
+async function buildQuickCaptureTab(supabase: SupabaseClient, brand: Brand): Promise<Tab> {
+  const { data } = await supabase
+    .from("quick_capture")
+    .select(
+      "url, pillar, quick_hook_notes, quick_rehook_notes, quick_cta_notes, content_type, competitor_name, status, created_at, updated_at",
+    )
+    .eq("brand", brand)
+    .order("created_at", { ascending: false });
+
+  const rows: Row[] = (data ?? []).map((r) => [
+    r.url,
+    r.pillar,
+    r.quick_hook_notes,
+    r.quick_rehook_notes,
+    r.quick_cta_notes,
+    r.content_type,
+    r.competitor_name,
+    r.status,
+    r.created_at,
+    r.updated_at,
+  ]);
+
+  return {
+    title: "Quick Capture",
+    headers: [
+      "URL",
+      "Pillar",
+      "Hook Notes",
+      "Re-hook Notes",
+      "CTA Notes",
+      "Content Type",
+      "Competitor Name",
+      "Status",
+      ...TIMESTAMP_HEADERS,
+    ],
+    rows,
+  };
+}
+
 type SyncResult = { ok: true } | { ok: false; error: string };
 
 async function syncDriveOnce(brand: Brand): Promise<SyncResult & { links?: DriveLinks }> {
@@ -1045,6 +1124,7 @@ async function syncSheetsOnce(brand: Brand, links: DriveLinks): Promise<SyncResu
       buildVariantsTab(supabase, brand),
       buildHookLibraryTab(supabase, brand),
       buildReferenceVideosTab(supabase, brand),
+      buildContentNotesTab(supabase, brand),
       buildResearchSnapshotsTab(supabase, brand, links.snapshotLinks),
       buildWeeklyReviewsTab(supabase, brand),
       buildCompetitorsTab(supabase, brand),
@@ -1054,6 +1134,7 @@ async function syncSheetsOnce(brand: Brand, links: DriveLinks): Promise<SyncResu
       buildCustomSubTopicsTab(supabase, brand),
       buildGoalsTab(supabase, brand),
       buildCollaboratorsTab(supabase, brand),
+      buildQuickCaptureTab(supabase, brand),
     ]);
 
     await writeSheetTabs(sheetIdFor(brand), tabs);
