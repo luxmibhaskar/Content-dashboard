@@ -24,6 +24,39 @@ content_calendar table (already brand-scoped, already has pillar/
 sub-topic/format), differentiated by the item's format. No separate
 table for short-form items, one table, filtered view.
 
+**⚠ All option added, now the default (health-check follow-up,
+2026-09-06).** A third toggle state, All, sits before Long Form and
+Short Form and is what a bare `/calendar` load resolves to (any
+unrecognized or missing `?type=` falls through to it, not to Long Form
+as originally shipped). Rather than switching the format filter to an
+`.in()` of both known formats, All drops the format `.eq()` filter
+entirely, so unlike either specific view it also surfaces items with no
+format set yet or a legacy format value from before Format narrowed to
+Short/Long Video - those still don't match either specific filter.
+`+ New` from All creates a formatless item (same as its existing
+optional-format parameter already handled), landing in Unscheduled
+until a real format is picked on its own topic page.
+
+**⚠ Range filter added (health-check follow-up, 2026-09-06).** Week,
+Month (default), 3 Month, 6 Month, Year, or Custom (an explicit from/
+to date pair), independent of the format toggle - both axes persist
+and compose via `calendar/page.tsx`'s `buildHref`. The range only ever
+changes the `from`/`to` bounds passed into the scheduled-items query's
+`gte`/`lte` on `publish_date`; it has no effect on which columns are
+selected or how results are ordered. The chosen range persists across
+navigation via a cookie (`/api/calendar-range`), read on the next plain
+`/calendar` visit; the URL's own `?range=` always wins over the cookie
+when both are present.
+
+**⚠ Sort order fixed (health-check follow-up, 2026-09-06).** The
+scheduled section now orders `publish_date` descending (newest first),
+consistently across every range option, matching "latest" being the
+useful default for a content calendar. It shipped ordering ascending
+(oldest first) by mistake, unnoticed until an explicit audit compared
+it against real data. The separate Unscheduled section (items with no
+publish_date yet) already ordered `created_at` descending and was
+unaffected.
+
 ## 2. New data model
 
 Two new tables, mirroring the already-proven platform_snapshots
@@ -140,7 +173,17 @@ so this adds a single column rather than a table:
 **Actions** (`src/app/(app)/calendar/[id]/platform-stats-actions.ts`):
 
 - **`updatePlatformPostUrl`**: saves the pasted link onto the
-  platform-post row.
+  platform-post row. **⚠ Duplicate check added (health-check
+  follow-up, 2026-09-06):** before saving, checks `findDuplicateVideoPost`
+  (`src/lib/duplicate-video.ts`) for another `content_platform_posts`
+  row in the same brand already linking the same video (matched by
+  parsed video id, not raw URL string, so `youtu.be/X`, `watch?v=X`,
+  and `shorts/X` all collide correctly), excluding the item being
+  edited. Since this edits a field on an item that already exists,
+  a collision gets a warn-and-confirm instead of a hard block: the
+  action returns `{ok: false, kind: "duplicate", error}`, and
+  resubmitting with `confirmDuplicate` (a "Save anyway" button in
+  `platform-analytics-section.tsx`) saves past the warning.
 - **`refreshYouTubeVideoStats`**: on-demand pull that upserts into
   `content_platform_stats_snapshots` the exact same way a manual
   check-in does, keyed on `(content_platform_post_id, snapshot_date)`,
@@ -196,7 +239,15 @@ to the new item itself on success rather than having the action
 
 **Action** (`createContentItemFromYouTube`,
 `src/app/(app)/calendar/actions.ts`): parses the video id, fetches its
-details, then three inserts - `content_calendar` (title/description
+details, checks `findDuplicateVideoPost` (`src/lib/duplicate-video.ts`)
+for another `content_platform_posts` row in this brand already linking
+the same video (matched by parsed video id, so `youtu.be/`, `watch?v=`,
+and `shorts/` links to the same video all collide correctly) - **⚠
+Added (health-check follow-up, 2026-09-06):** unlike Section 9's
+`updatePlatformPostUrl`, this path always creates a brand-new Calendar
+row, so a duplicate here is never intentional, and the action returns
+`{ok: false, error}` outright rather than offering a "Save anyway"
+override. Once past that check, three inserts - `content_calendar` (title/description
 from YouTube, `format` from `isYouTubeShortsUrl`, `production_status`
 set straight to "Published / Scheduled" since it's already live,
 `platform: ["YouTube"]`, `publish_date` from the video's real publish

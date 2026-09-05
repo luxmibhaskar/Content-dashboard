@@ -732,3 +732,58 @@ components deep (`topic-page-tabs` -> Manual/AI panel -> section ->
 card), and neither did a `router.refresh()` bolted onto that closure;
 the direct-await path revalidates the same way the phase cards' inline
 edits already do. A `busy` flag disables the buttons mid-save.
+
+## 12. Danger Zone: delete a content item
+
+Content Calendar items had no delete anywhere until this, unlike every
+sub-entity on the topic page itself (Notes, Reference Videos,
+Benchmarks each already had their own) and unlike Journey Log/Idea
+Panel (both already had a delete, gated behind edit mode). A collapsed-
+by-default `CollapsibleSection` titled "Danger Zone" at the very bottom
+of the topic page, below the Research/Scripts/Notes tabs and outside
+`DirtyFormRegion` (its confirm input has no `form="topic-form"` and the
+action is unrelated to the Save flow that region tracks) - same
+out-of-default-view principle as Idea Panel's delete, applied here via
+a collapsible section instead since this page has no separate edit-mode
+toggle to gate behind.
+
+**Confirmation UX** (`src/components/delete-content-item-dialog.tsx`):
+a Radix `AlertDialog` (the bundled `radix-ui` package, same as
+`Dialog` in `streak-goals-modal.tsx`), triggered by a single
+`destructive`-variant "Delete this content item" button. The dialog
+names the item's actual title, lists every category of content the
+cascade actually removes (research & copy versions and scripts,
+platform posts and their analytics snapshot history, manual workflow
+phases, notes, reference videos, competitor benchmarks, title/hook/
+thumbnail variants), and states plainly that this is not the same as
+archiving. A "Delete permanently" button stays disabled until the
+typed text in a confirm input exactly matches the item's title (or
+"Untitled" if it has none) - extra friction on top of AlertDialog's own
+Cancel/confirm split, given how much real content goes with this one
+delete.
+
+**Server action** (`deleteContentItem`, `src/app/(app)/calendar/[id]/
+actions.ts`): a plain `delete` on the `content_calendar` row, relying
+on the ten `on delete cascade` FKs already on their tables (title_
+variants, hook_variants, thumbnail_variants, competitor_benchmarks,
+reference_videos, research_snapshots, research_copy_versions, scripts_
+versions, manual_workflow_phases, content_notes), plus
+`content_platform_stats_snapshots` cascading transitively through
+`content_platform_posts`, to remove everything else. Two FKs to
+`content_calendar` are declared with no `on delete` clause (default
+`no action`), which the action nulls out first so the delete can't fail
+or leave a dangling reference:
+
+- `ideas.migrated_to_content_id` - nulled so the source idea reverts to
+  "not yet migrated" (re-transferable via Transfer to Calendar) instead
+  of keeping a dead "Open in Content Calendar" link.
+- `content_calendar.derived_from_content_id` (self-referencing, e.g. a
+  Short backfilled from a Long Form parent via Section 9.1 of
+  `docs/platform-performance-tracking.md`) - nulled on any derivative
+  rows so they survive deletion of their source item instead of the
+  delete failing on an FK violation.
+
+Verified live against disposable test items: cascade removes real
+Notes and Reference Video rows, a migrated idea correctly reverts to
+unmigrated, and a derivative item survives its parent's deletion with
+the backlink cleared.
