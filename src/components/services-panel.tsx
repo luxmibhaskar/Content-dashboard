@@ -1,5 +1,6 @@
 import { CollapsibleSection } from "@/components/collapsible-section";
 import { BackupStatus } from "@/components/backup-status";
+import { BackupToggle } from "@/components/backup-toggle";
 import { LiveStatusSection } from "@/components/live-status-section";
 import { SERVICES } from "@/lib/services";
 import type { BrandBackupStatus } from "@/lib/backup-status";
@@ -12,7 +13,13 @@ import type { BrandBackupStatus } from "@/lib/backup-status";
 // and Backup have also moved out of this section into their own
 // collapsible container directly below it, rather than living inside
 // System & Services.
-export async function ServicesPanel({ backupStatuses }: { backupStatuses: BrandBackupStatus[] }) {
+export async function ServicesPanel({
+  backupStatuses,
+  backupEnabled,
+}: {
+  backupStatuses: BrandBackupStatus[];
+  backupEnabled: boolean;
+}) {
   return (
     <div className="space-y-4">
       {/* neutral on both: infrastructure/system status, nothing to do
@@ -54,7 +61,10 @@ export async function ServicesPanel({ backupStatuses }: { backupStatuses: BrandB
             Backup (Google Sheets index + Drive full-content archive)
           </p>
           <div className="mt-2">
-            <BackupStatus statuses={backupStatuses} />
+            <BackupToggle enabled={backupEnabled} />
+          </div>
+          <div className="mt-2">
+            <BackupStatus statuses={backupStatuses} enabled={backupEnabled} />
           </div>
         </div>
       </CollapsibleSection>

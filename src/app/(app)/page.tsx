@@ -9,6 +9,7 @@ import { JourneyLogWidget } from "@/components/journey-log-widget";
 import { ContentOutputTracker } from "@/components/content-output-tracker";
 import { computeOutputCounts, computeFormatBreakdown, publishedDatesOf, type OutputRow } from "@/lib/content-output";
 import { getBackupStatuses } from "@/lib/backup-status";
+import { getBackupEnabled } from "@/lib/backup-settings";
 import { GlowCard } from "@/components/glow-card";
 import { AudienceGraphsPanel } from "@/components/audience-graphs-panel";
 import {
@@ -40,8 +41,8 @@ export default async function TodayPage() {
 
   const supabase = await createClient();
 
-  const backupStatuses = await getBackupStatuses();
-  const failingBackups = backupStatuses.filter((s) => s.isFailing);
+  const [backupStatuses, backupEnabled] = await Promise.all([getBackupStatuses(), getBackupEnabled()]);
+  const failingBackups = backupEnabled ? backupStatuses.filter((s) => s.isFailing) : [];
 
   const [{ data: journeyRows }, { data: outputRows }, { data: snapshotRows }] = await Promise.all([
     // Command Center sidebar: most recent Journey Log entries, the full
@@ -187,7 +188,7 @@ export default async function TodayPage() {
       {/* Section 5.3: collapsed by default, infrastructure stays out of
           sight until deliberately sought, at the very bottom of Dashboard. */}
       <div className="mt-12">
-        <ServicesPanel backupStatuses={backupStatuses} />
+        <ServicesPanel backupStatuses={backupStatuses} backupEnabled={backupEnabled} />
       </div>
     </div>
   );

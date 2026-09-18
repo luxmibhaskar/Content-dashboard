@@ -7,6 +7,10 @@
     {
       "path": "/api/cron/backup?brand=lbsworks",
       "schedule": "15 2 * * *"
+    },
+    {
+      "path": "/api/cron/youtube-refresh",
+      "schedule": "30 2 * * *"
     }
   ]
 }

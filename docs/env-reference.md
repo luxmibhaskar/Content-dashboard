@@ -137,20 +137,49 @@ configured even while the research pull itself is dormant.
 ## Backup automation
 
 **CRON_SECRET**
-A shared password that proves a request to `/api/cron/backup` really
-came from Vercel's scheduled Cron job, not some random visitor hitting
-the URL. Any string works, generated once and reused, set the same
-value here and in the Vercel project's env vars after deploying. The
-endpoint runs one brand per call: `vercel.json` schedules it twice,
-`?brand=lbstransformation` and `?brand=lbsworks`, a few minutes apart,
-so each brand's sync gets its own function time budget instead of both
-racing one 60s Hobby-plan ceiling (see builder-brief.md Section 17,
-"Execution model"). Hitting it with no `brand` param still syncs both
-in sequence, for a manual curl, but that form will time out on Hobby.
+A shared password that proves a request to `/api/cron/backup` or
+`/api/cron/youtube-refresh` really came from Vercel's scheduled Cron
+job, not some random visitor hitting the URL. Any string works,
+generated once and reused, set the same value here and in the Vercel
+project's env vars after deploying. `/api/cron/backup` runs one brand
+per call: `vercel.json` schedules it twice, `?brand=lbstransformation`
+and `?brand=lbsworks`, a few minutes apart, so each brand's sync gets
+its own function time budget instead of both racing one 60s Hobby-plan
+ceiling (see builder-brief.md Section 17, "Execution model"). Hitting it
+with no `brand` param still syncs both in sequence, for a manual curl,
+but that form will time out on Hobby.
 
-The same endpoint also runs the nightly YouTube subscriber refresh
-(`refreshYouTubeSnapshotsAllBrands`, `src/lib/youtube-sync.ts`) on the
-first brand's invocation. For each brand whose YouTube platform goal has
-a `source_ref` and no `platform_snapshots` row yet today, it pulls and
-stores the current count. Idempotent and non-fatal, so it never
-disrupts the backup it rides alongside.
+**BACKUP_ENABLED_DEFAULT**
+Fallback only, see below.
+
+**Pausing/resuming backup.** Whether backup (Sheets + Drive + archive)
+actually runs is controlled by a single row in `app_settings`
+(`backup_enabled`, migration `0027_app_settings.sql`), not an env var -
+an env var change needs a Vercel redeploy to take effect, which defeats
+the point of a quick pause. `getBackupEnabled`/`setBackupEnabled`
+(`src/lib/backup-settings.ts`) read/write that row live, with no
+caching, so the dashboard's on/off toggle (`BackupToggle`, next to the
+backup status panel) takes effect on the very next cron run or "Sync
+now" click, immediately, no redeploy. `BACKUP_ENABLED_DEFAULT` above
+only matters if that row is ever unexpectedly missing - it's the
+fallback used in that one case, not the primary control, and fails
+closed (paused) if unset.
+
+While paused: `/api/cron/backup` returns `{skipped: true}` without
+touching Drive/Sheets at all, the "Sync now" buttons are disabled, and
+the "hasn't synced in 2 attempts" warning banner is suppressed (showing
+a red failure warning for a deliberately-paused backup would defeat the
+point of pausing it). This was added 2026-09-18 after the Drive OAuth
+grant expired (`invalid_grant`) and needed to stop retrying nightly
+without also losing YouTube tracking below.
+
+**Nightly YouTube subscriber refresh** (`refreshYouTubeSnapshotsAllBrands`,
+`src/lib/youtube-sync.ts`) used to ride on `/api/cron/backup`'s first
+invocation. It's now its own endpoint, `/api/cron/youtube-refresh`, with
+its own `vercel.json` schedule entry - a deliberate split so pausing
+backup above can never silently stop YouTube tracking too, they're
+unrelated features that happened to share one cron call before. For
+each brand whose YouTube platform goal has a `source_ref` and no
+`platform_snapshots` row yet today, it pulls and stores the current
+subscriber count. Idempotent and independent of backup's paused state
+either way.
