@@ -1156,7 +1156,22 @@ accepts "Three Additional Short-Form Concepts" as section headers.
 Headers and "Label:" lines may be bolded ("**LONG-FORM SCRIPT**",
 "**Script status:**"), the ** is stripped before matching.`;
 
-const SCRIPT_SECTION_START_RE = /^(?:#{1,3}\s*)?(?:Section\s*\d*\s*[:.\-]\s*(.+)|(\d+)[.)]\s+(.+))$/i;
+// Real output almost always opens each section with the field itself
+// ("Section title: Opening hook"), the template's own first bullet
+// under "For every section include:", not a "Section 1: Opening hook"
+// boundary line - the two look similar but the word "title" where a
+// number or colon-then-text is expected means the plain
+// "Section\s*\d*\s*[:.\-]" alternative below never matches it, so
+// splitBlocks found zero sections and every Scripting paste in this
+// shape (the common one) silently came back as longFormScript: [], a
+// hard parse failure since that's one of the core headers. This
+// alternative is tried first and is deliberately non-capturing: unlike
+// "Section 1: Opening hook" there's no separate title to pull out of
+// the boundary line itself, it's just the "Section title" field like
+// any other - labeled(block, "Section title") below already reads it
+// as ordinary block content once the block exists at all.
+const SCRIPT_SECTION_START_RE =
+  /^(?:#{1,3}\s*)?(?:Section\s*title\s*:\s*.+|Section\s*\d*\s*[:.\-]\s*(.+)|(\d+)[.)]\s+(.+))$/i;
 
 function sectionTitleFrom(startLine: string): string {
   const m = startLine.trim().match(SCRIPT_SECTION_START_RE);
@@ -1271,10 +1286,19 @@ function splitCtaOptionsRaw(lines: string[], raw: string): string[] {
 // use - it works equally well when the labels genuinely are one per
 // line (the 30/60-second scripts' own format), since it locates each
 // label by its actual text position, not by line breaks.
-function parseShortFormScriptBlock(lines: string[]): ShortFormScript | null {
+// fallbackTitle/fallbackBriefDescription are only ever passed by
+// parseAdditionalShortFormConcepts below, for the compressed one-line
+// concept shape that has no separate "Title:" field at all - every
+// other caller (30-Second Script, 60-Second Script) omits them, where
+// a missing "Title:" field genuinely means null, not a fallback to try.
+function parseShortFormScriptBlock(
+  lines: string[],
+  fallbackTitle?: string,
+  fallbackBriefDescription?: string,
+): ShortFormScript | null {
   const text = lines.join("\n");
   const fields = extractSequentialLabels(text, SHORT_FORM_SCRIPT_FIELD_LABELS);
-  const title = fields.title;
+  const title = fields.title || fallbackTitle;
   if (!title) return null;
   return {
     title,
@@ -1287,7 +1311,7 @@ function parseShortFormScriptBlock(lines: string[]): ShortFormScript | null {
     visualPlan: fields.visualPlan ?? "",
     onScreenText: fields.onScreenText ?? "",
     bRoll: fields.bRoll ?? "",
-    briefDescription: fields.briefDescription ?? "",
+    briefDescription: fields.briefDescription || fallbackBriefDescription || "",
     ctaOptions: splitCtaOptionsRaw(lines, fields.ctaOptionsRaw ?? ""),
     sourceMarkers: fields.sourceMarkers ?? "",
   };
@@ -1295,9 +1319,29 @@ function parseShortFormScriptBlock(lines: string[]): ShortFormScript | null {
 
 const CONCEPT_START_RE = /^(?:#{1,3}\s*)?(?:Concept\s*\d*\s*[:.\-]\s*(.+)|(\d+)[.)]\s+(.+))$/i;
 
+// Real output often reduces each concept to one compressed line -
+// "Concept 1: <short name> - <what to film/show>" - instead of the
+// template's full Title/Hook/Viewer problem/etc. field list, since a
+// concept is meant to be a quick idea, not a full short-form script.
+// Without this, parseShortFormScriptBlock's title lookup finds no
+// "Title:" label anywhere in a one-line block and returns null for
+// every concept, silently dropping all of them even though the block
+// genuinely has content - pasted data should never vanish just because
+// the output is terser than the richest format the template allows
+// for. The "Concept N:" line's own trailing text
+// becomes the fallback title (split on " - " into title and brief
+// description, this document's own convention for it) only when no
+// real "Title:" field is found inside the block.
 function parseAdditionalShortFormConcepts(lines: string[] | undefined): ShortFormScript[] {
   return splitBlocks(lines, CONCEPT_START_RE)
-    .map((block) => parseShortFormScriptBlock(block))
+    .map((block) => {
+      const startMatch = block[0].trim().match(CONCEPT_START_RE);
+      const inline = (startMatch?.[1] ?? startMatch?.[3] ?? "").trim();
+      const dashSplit = inline.match(/^(.+?)\s+-\s+(.+)$/);
+      const fallbackTitle = (dashSplit ? dashSplit[1] : inline).trim() || undefined;
+      const fallbackBriefDescription = dashSplit ? dashSplit[2].trim() : undefined;
+      return parseShortFormScriptBlock(block, fallbackTitle, fallbackBriefDescription);
+    })
     .filter((s): s is ShortFormScript => s !== null);
 }
 
@@ -1307,8 +1351,17 @@ function parseAdditionalShortFormConcepts(lines: string[] | undefined): ShortFor
 // the slide's own number either way, group 2 the inline headline when
 // present, groups 3/4 the plain-numbered-list form unchanged. Same fix
 // as Packaging's THUMBNAIL_START_RE.
+// Real output's actual boundary line is "Slide number: 1" (the first of
+// the template's own per-slide fields), which none of the three
+// alternatives above match ("Slide" followed by "number:" isn't a
+// digit, a colon/period/hyphen, or a leading digit), so splitBlocks
+// found zero slides. Same situation as SCRIPT_SECTION_START_RE's
+// "Section title:" fix above: this extra alternative is deliberately
+// non-capturing, since labeled(block, "Slide number") /
+// labeled(block, "Headline") below already read the real values as
+// ordinary block content once the block exists at all.
 const SLIDE_START_RE =
-  /^(?:#{1,3}\s*)?(?:Slide\s*(\d*)\s*(?:[:.\-]\s*(.+))?|(\d+)[.)]\s+(.+))$/i;
+  /^(?:#{1,3}\s*)?(?:Slide\s*(\d*)\s*(?:[:.\-]\s*(.+))?|Slide\s*number\s*:?\s*\d+|(\d+)[.)]\s+(.+))$/i;
 
 function parseCarouselScript(lines: string[] | undefined): CarouselScriptSlide[] {
   return splitBlocks(lines, SLIDE_START_RE).map((block, i) => {
@@ -1389,14 +1442,97 @@ function normalizeScriptingHeaderAliases(text: string): string {
   return normalized;
 }
 
+// The template (line 647) never gives this section a header at all -
+// "At the end, include:" followed straight by the bullets - so real
+// output sometimes skips inventing one entirely (unlike every other
+// aliased header above, which the AI at least attempts to echo back in
+// some wording) and just free-falls from whatever section happens to
+// come last (Carousel Script, Additional Short-Form Concepts, or
+// 60-Second Script) straight into "Script strengths: ..." with no
+// heading in between. When that happens, splitSections has no choice
+// but to lump the whole closing block into that preceding section's own
+// bucket. This looks for the first line, in document order, inside any
+// one section's lines that starts one of the six known closing fields,
+// and carves everything from there to the end of that bucket into its
+// own CLOSING entry, leaving the real content before the cut in place.
+// Skipped entirely when CLOSING was already found by header matching.
+const CLOSING_FIELD_RE =
+  /^\s*(?:[-*]\s*)?(Script strengths|Claims requiring verification|Missing examples|Personal information needed|Recommended production step|Script status)\s*:?\s*(.*)$/i;
+
+function extractUnheadedClosing(sections: Map<string, string[]>): void {
+  if (sections.has("CLOSING")) return;
+  for (const [key, lines] of sections) {
+    const idx = lines.findIndex((l) => CLOSING_FIELD_RE.test(l.trim()));
+    if (idx === -1) continue;
+    sections.set("CLOSING", lines.slice(idx));
+    sections.set(key, lines.slice(0, idx));
+    return;
+  }
+}
+
+// Each closing field is its own one-line "Label: value" in the
+// template's intent, but real output often writes a bare "Label:" line
+// instead, with the actual prose as plain, unbulleted lines underneath
+// until the next closing label - the same shape extractUnheadedClosing
+// above has to tolerate at the section-boundary level, just one level
+// down. labeled()'s single-line "(.+)$" capture can't reach that
+// continuation text, so this walks the closing block itself the same
+// way splitSections walks the whole document: whichever of the six
+// labels starts a line (inline value or not) opens a new bucket, every
+// line after it (until the next label) is appended to that bucket, and
+// an inline value if present becomes that bucket's first line.
+const CLOSING_FIELD_KEYS = {
+  "script strengths": "scriptStrengths",
+  "claims requiring verification": "claimsRequiringVerification",
+  "missing examples": "missingExamples",
+  "personal information needed": "personalInformationNeeded",
+  "recommended production step": "recommendedProductionStep",
+  "script status": "scriptStatusText",
+} as const;
+
+type ClosingFields = {
+  scriptStrengths: string;
+  claimsRequiringVerification: string;
+  missingExamples: string;
+  personalInformationNeeded: string;
+  recommendedProductionStep: string;
+  scriptStatusText: string;
+};
+
+function parseClosingFields(lines: string[]): ClosingFields {
+  const buckets: Record<string, string[]> = {};
+  let current: string | null = null;
+  for (const raw of lines) {
+    const match = raw.trim().match(CLOSING_FIELD_RE);
+    if (match) {
+      current = CLOSING_FIELD_KEYS[match[1].toLowerCase() as keyof typeof CLOSING_FIELD_KEYS];
+      buckets[current] = buckets[current] ?? [];
+      if (match[2].trim()) buckets[current].push(match[2].trim());
+      continue;
+    }
+    if (current) buckets[current].push(raw);
+  }
+  const join = (key: string) => (buckets[key] ?? []).join("\n").trim();
+  return {
+    scriptStrengths: join("scriptStrengths"),
+    claimsRequiringVerification: join("claimsRequiringVerification"),
+    missingExamples: join("missingExamples"),
+    personalInformationNeeded: join("personalInformationNeeded"),
+    recommendedProductionStep: join("recommendedProductionStep"),
+    scriptStatusText: join("scriptStatusText"),
+  };
+}
+
 export function parseScriptingPhasePaste(text: string): ScriptingPhaseData | null {
   const sections = splitSections(normalizeScriptingHeaderAliases(stripBoldMarkers(text)), SCRIPTING_HEADERS);
+  extractUnheadedClosing(sections);
   if (!SCRIPTING_CORE_HEADERS.every((h) => sections.has(h))) return null;
 
   const longFormScript = parseLongFormScript(sections.get("LONG-FORM SCRIPT"));
   const pointerScript = parsePointerScript(sections.get("POINTER SCRIPT"));
   const closingLines = sections.get("CLOSING") ?? [];
-  const scriptStatusText = labeled(closingLines, "Script status") ?? "";
+  const closingFields = parseClosingFields(closingLines);
+  const scriptStatusText = closingFields.scriptStatusText;
   if (longFormScript.length === 0 || pointerScript.length === 0 || !scriptStatusText) return null;
 
   return {
@@ -1407,11 +1543,11 @@ export function parseScriptingPhasePaste(text: string): ScriptingPhaseData | nul
     sixtySecondScript: parseShortFormScriptBlock(sections.get("60-SECOND SCRIPT") ?? []),
     additionalShortFormConcepts: parseAdditionalShortFormConcepts(sections.get("ADDITIONAL SHORT-FORM CONCEPTS")),
     carouselScript: parseCarouselScript(sections.get("CAROUSEL SCRIPT")),
-    scriptStrengths: labeled(closingLines, "Script strengths") ?? "",
-    claimsRequiringVerification: labeled(closingLines, "Claims requiring verification") ?? "",
-    missingExamples: labeled(closingLines, "Missing examples") ?? "",
-    personalInformationNeeded: labeled(closingLines, "Personal information needed") ?? "",
-    recommendedProductionStep: labeled(closingLines, "Recommended production step") ?? "",
+    scriptStrengths: closingFields.scriptStrengths,
+    claimsRequiringVerification: closingFields.claimsRequiringVerification,
+    missingExamples: closingFields.missingExamples,
+    personalInformationNeeded: closingFields.personalInformationNeeded,
+    recommendedProductionStep: closingFields.recommendedProductionStep,
     scriptStatusText,
   };
 }
