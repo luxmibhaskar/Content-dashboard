@@ -160,7 +160,21 @@ they missed, What was oversimplified, What evidence was missing, What
 viewers may still not understand) become one competitor profile,
 whether packed onto one dense paragraph or one per line. This is
 entirely optional and separate from the compressed Direct Competitor
-Content / Competitor Strengths / etc. fields above.`;
+Content / Competitor Strengths / etc. fields above.
+Headers and "Label:" lines may be bolded ("**TOPIC DEFINITION**"), the ** is stripped before matching.`;
+
+// AI chat output routinely bolds its own headers and "Label:" lines
+// ("**LONG-FORM SCRIPT**", "**Script status:** APPROVED"), which would
+// otherwise dodge every regex below (none of them expect literal
+// "**"/"__" characters). Applied once, text-wide, at the top of each
+// of the three exported parse*Paste functions below - before the
+// Packaging/Scripting alias normalizers run (those match literal
+// uppercase phrases against the raw text, so stripping has to happen
+// before them, not inside splitSections) and before splitSections
+// itself for Research, which has no alias pass.
+function stripBoldMarkers(text: string): string {
+  return text.replace(/\*\*/g, "").replace(/__/g, "");
+}
 
 function buildHeaderRegex(headers: readonly string[]): RegExp {
   const alternation = headers.map((h) => h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
@@ -587,7 +601,7 @@ const RESEARCH_PHASE_HEADERS = [
 ] as const;
 
 export function parseResearchPhasePaste(text: string): ResearchPhaseData | null {
-  const sections = splitSections(text, RESEARCH_PHASE_HEADERS);
+  const sections = splitSections(stripBoldMarkers(text), RESEARCH_PHASE_HEADERS);
   if (!RESEARCH_PHASE_CORE_HEADERS.every((h) => sections.has(h))) return null;
 
   const topicDefinition = joinBlock(sections.get("TOPIC DEFINITION"));
@@ -756,7 +770,8 @@ Strongest thumbnail, Strongest CTA.
 Suggestions" as section headers.
 Short Keywords and Search Phrases may instead be one comma-separated
 line with no bullet/number prefix - each item still becomes its own
-entry.`;
+entry.
+Headers and "Label:" lines may be bolded ("**TITLES**"), the ** is stripped before matching.`;
 
 const TITLE_START_RE = /^(?:#{1,3}\s*)?(?:Title\s*\d*\s*[:.\-]\s*(.+)|(\d+)[.)]\s+(.+))$/i;
 
@@ -950,7 +965,7 @@ function splitKeywordLikeList(lines: string[] | undefined): string[] {
 }
 
 export function parsePackagingPhasePaste(text: string): PackagingPhaseData | null {
-  const sections = splitSections(normalizePackagingHeaderAliases(text), PACKAGING_HEADERS);
+  const sections = splitSections(normalizePackagingHeaderAliases(stripBoldMarkers(text)), PACKAGING_HEADERS);
   if (!PACKAGING_CORE_HEADERS.every((h) => sections.has(h))) return null;
 
   const titles = parsePackagingTitles(sections.get("TITLES"));
@@ -1132,9 +1147,14 @@ requiring verification, Missing examples, Personal information needed,
 Recommended production step, Script status.
 "Long-Form Script" also accepts "Version 1: Detailed Long-Form Script",
 "Pointer Script" also accepts "Version 2: Pointer-Based Long-Form
-Structure", "Closing" also accepts "Script Wrap-Up", and "Additional
-Short-Form Concepts" also accepts "Three Additional Short-Form
-Concepts" as section headers.`;
+Structure", "Closing" also accepts "Script Wrap-Up", "Closing Notes",
+"Final Notes", "Final Checks", "Quality Check", "Script Quality Check",
+"Script Review", "Script Assessment", "Final Assessment", or "Wrap-Up"
+(the template never actually names this section, so the AI tends to
+invent its own heading), and "Additional Short-Form Concepts" also
+accepts "Three Additional Short-Form Concepts" as section headers.
+Headers and "Label:" lines may be bolded ("**LONG-FORM SCRIPT**",
+"**Script status:**"), the ** is stripped before matching.`;
 
 const SCRIPT_SECTION_START_RE = /^(?:#{1,3}\s*)?(?:Section\s*\d*\s*[:.\-]\s*(.+)|(\d+)[.)]\s+(.+))$/i;
 
@@ -1336,6 +1356,20 @@ const SCRIPTING_HEADER_ALIASES: [RegExp, string][] = [
     "$1POINTER SCRIPT$2",
   ],
   [/^(\s*#{0,3}\s*(?:\d+[.)]\s*)?)SCRIPT WRAP-UP(\s*:?\s*)$/gim, "$1CLOSING$2"],
+  // The template (docs/research-packaging-scripting-template.txt line
+  // 647) never actually names this section - it only says "At the end,
+  // include:" before listing the bullets - so unlike every other
+  // section here, the AI has nothing to echo back and routinely invents
+  // its own header wording. These are the variants seen in practice;
+  // add more here (not a one-off fix) rather than loosening CLOSING
+  // itself out of the core-header gate.
+  [/^(\s*#{0,3}\s*(?:\d+[.)]\s*)?)CLOSING NOTES(\s*:?\s*)$/gim, "$1CLOSING$2"],
+  [/^(\s*#{0,3}\s*(?:\d+[.)]\s*)?)FINAL NOTES(\s*:?\s*)$/gim, "$1CLOSING$2"],
+  [/^(\s*#{0,3}\s*(?:\d+[.)]\s*)?)FINAL CHECKS?(\s*:?\s*)$/gim, "$1CLOSING$2"],
+  [/^(\s*#{0,3}\s*(?:\d+[.)]\s*)?)(?:SCRIPT )?QUALITY CHECK(\s*:?\s*)$/gim, "$1CLOSING$2"],
+  [/^(\s*#{0,3}\s*(?:\d+[.)]\s*)?)SCRIPT (?:REVIEW|ASSESSMENT)(\s*:?\s*)$/gim, "$1CLOSING$2"],
+  [/^(\s*#{0,3}\s*(?:\d+[.)]\s*)?)FINAL ASSESSMENT(\s*:?\s*)$/gim, "$1CLOSING$2"],
+  [/^(\s*#{0,3}\s*(?:\d+[.)]\s*)?)WRAP-UP(\s*:?\s*)$/gim, "$1CLOSING$2"],
   // Not a core header (doesn't affect the gate), but without this alias
   // the section is never recognized at all, so its content silently
   // absorbs into whichever section precedes it (60-Second Script) -
@@ -1356,7 +1390,7 @@ function normalizeScriptingHeaderAliases(text: string): string {
 }
 
 export function parseScriptingPhasePaste(text: string): ScriptingPhaseData | null {
-  const sections = splitSections(normalizeScriptingHeaderAliases(text), SCRIPTING_HEADERS);
+  const sections = splitSections(normalizeScriptingHeaderAliases(stripBoldMarkers(text)), SCRIPTING_HEADERS);
   if (!SCRIPTING_CORE_HEADERS.every((h) => sections.has(h))) return null;
 
   const longFormScript = parseLongFormScript(sections.get("LONG-FORM SCRIPT"));

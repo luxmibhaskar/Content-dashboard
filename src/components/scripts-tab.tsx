@@ -27,7 +27,8 @@ Each hook header is followed by exactly one hook (not a list), a genuinely disti
 phrasings of the same line: Visual = what's shown on screen, Textual = the on-screen text overlay, Verbal =
 what's said out loud. CTA options as a numbered or bulleted list. Short-form pointers as
 "Point: ... | Explanation: ..." lines. Atomized shorts as "### Short 1: <title>" blocks, each followed by its
-own Point/Explanation lines. See docs/topic-page-redesign.md Section 7.`;
+own Point/Explanation lines. Headers and "Label:" lines may be bolded ("**LONG-FORM SCRIPT**",
+"**Point:**") without issue, the ** is stripped before matching. See docs/topic-page-redesign.md Section 7.`;
 
 const HOOK_TYPE_BY_FIELD: Record<keyof ScriptHooks, HookLibraryType> = {
   visual: "visual",

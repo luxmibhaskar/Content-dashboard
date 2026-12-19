@@ -28,16 +28,28 @@ SUMMARY / SOURCES / TITLES / DESCRIPTION / KEYWORD TAGS / QUESTION TAGS / SOURCE
 Sources as "Title - https://...", one per line. Titles as a numbered or bulleted list.
 Source findings as "### Source Name (Discussion)" or "### Source Name (Article)" blocks, each with
 its own content and an optional "Links:" sub-list underneath (not "Sources:", that collides with the
-top-level SOURCES header). See docs/topic-page-redesign.md Section 7.`;
+top-level SOURCES header). Headers may be bolded ("**SUMMARY**") without issue, the ** is stripped
+before matching. See docs/topic-page-redesign.md Section 7.`;
 
 const HEADER_RE =
   /^#{0,3}\s*(SUMMARY|SOURCES|TITLES|DESCRIPTION|KEYWORD TAGS|QUESTION TAGS|SOURCE FINDINGS|VISUAL HOOK|TEXTUAL HOOK|VERBAL HOOK|PAIN-POINT ANSWER|LONG-FORM SCRIPT|CTA OPTIONS|SHORT-FORM POINTERS|ATOMIZED SHORTS)\s*:?\s*$/i;
+
+// AI chat output routinely bolds its own headers and "Label:" lines
+// ("**LONG-FORM SCRIPT**", "**Point:** ... | **Explanation:** ..."),
+// which would otherwise dodge every regex below (none of them expect
+// literal "**"/"__" characters). Stripped once here, before headers are
+// matched or lines are stored into section buckets, so every
+// section-specific parser downstream (they only ever read back out of
+// this function's Map, never the raw text) sees plain text either way.
+function stripBoldMarkers(line: string): string {
+  return line.replace(/\*\*/g, "").replace(/__/g, "");
+}
 
 function splitSections(text: string): Map<string, string[]> {
   const sections = new Map<string, string[]>();
   let current: string | null = null;
   for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trimEnd();
+    const line = stripBoldMarkers(rawLine.trimEnd());
     const match = line.trim().match(HEADER_RE);
     if (match) {
       current = match[1].toUpperCase();
